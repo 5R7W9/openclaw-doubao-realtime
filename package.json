@@ -1,0 +1,52 @@
+{
+  "name": "openclaw-doubao-realtime",
+  "version": "0.1.1",
+  "type": "module",
+  "description": "Doubao/Volcengine Realtime Dialogue voice provider for OpenClaw Talk mode.",
+  "license": "MIT",
+  "main": "./index.js",
+  "files": [
+    ".env.example",
+    "index.js",
+    "LICENSE",
+    "openclaw.plugin.json",
+    "src/",
+    "patches/",
+    "README.md"
+  ],
+  "exports": {
+    ".": {
+      "default": "./index.js"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "ws": "8.21.0"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.6.8"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ],
+    "runtimeExtensions": [
+      "./index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.6.8",
+      "minGatewayVersion": "2026.6.8"
+    },
+    "build": {
+      "openclawVersion": "2026.6.8",
+      "pluginSdkVersion": "2026.6.8"
+    }
+  }
+}

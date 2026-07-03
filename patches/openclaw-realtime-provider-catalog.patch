@@ -1,0 +1,531 @@
+diff --git a/apps/ios/Sources/Voice/TalkModeGatewayConfig.swift b/apps/ios/Sources/Voice/TalkModeGatewayConfig.swift
+index 067c556f..64c810df 100644
+--- a/apps/ios/Sources/Voice/TalkModeGatewayConfig.swift
++++ b/apps/ios/Sources/Voice/TalkModeGatewayConfig.swift
+@@ -310,9 +310,10 @@ enum TalkModeRealtimeVoiceSelection {
+     ]
+ 
+     static func resolvedOverride(_ raw: String?) -> String? {
+-        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
++        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+         guard !trimmed.isEmpty else { return nil }
+-        return Self.voices.contains(trimmed) ? trimmed : nil
++        let normalizedKnownVoice = trimmed.lowercased()
++        return Self.voices.contains(normalizedKnownVoice) ? normalizedKnownVoice : trimmed
+     }
+ 
+     static func label(for voice: String) -> String {
+diff --git a/apps/ios/Tests/TalkModeConfigParsingTests.swift b/apps/ios/Tests/TalkModeConfigParsingTests.swift
+index 247f2eae..f78a1a4c 100644
+--- a/apps/ios/Tests/TalkModeConfigParsingTests.swift
++++ b/apps/ios/Tests/TalkModeConfigParsingTests.swift
+@@ -117,7 +117,8 @@ import Testing
+         #expect(TalkModeRealtimeVoiceSelection.resolvedOverride(nil) == nil)
+         #expect(TalkModeRealtimeVoiceSelection.resolvedOverride("") == nil)
+         #expect(TalkModeRealtimeVoiceSelection.resolvedOverride(" Cedar ") == "cedar")
+-        #expect(TalkModeRealtimeVoiceSelection.resolvedOverride("unknown") == nil)
++        #expect(TalkModeRealtimeVoiceSelection.resolvedOverride(" S_example_clone ") == "S_example_clone")
++        #expect(TalkModeRealtimeVoiceSelection.resolvedOverride("unknown") == "unknown")
+     }
+ 
+     @Test func formatsOpenAIRealtimeVoiceMode() {
+diff --git a/src/gateway/server-methods/talk.test.ts b/src/gateway/server-methods/talk.test.ts
+index b8d5d528..df10f4f4 100644
+--- a/src/gateway/server-methods/talk.test.ts
++++ b/src/gateway/server-methods/talk.test.ts
+@@ -188,6 +188,8 @@ describe("talk.catalog handler", () => {
+         id: "google",
+         label: "Google Live Voice",
+         defaultModel: "gemini-live",
++        models: ["gemini-live", "gemini-live-preview"],
++        voices: ["Puck", "Charon"],
+         resolveConfig: vi.fn(({ rawConfig }) => rawConfig),
+         isConfigured: vi.fn(({ providerConfig }) => providerConfig.apiKey === "live-key"),
+         capabilities: {
+@@ -281,6 +283,8 @@ describe("talk.catalog handler", () => {
+               label: "Google Live Voice",
+               configured: true,
+               defaultModel: "gemini-live",
++              models: ["gemini-live", "gemini-live-preview"],
++              voices: ["Puck", "Charon"],
+               modes: ["realtime"],
+               transports: ["provider-websocket", "gateway-relay"],
+               brains: ["agent-consult"],
+diff --git a/src/gateway/server-methods/talk.ts b/src/gateway/server-methods/talk.ts
+index 499984a5..d71a7c7f 100644
+--- a/src/gateway/server-methods/talk.ts
++++ b/src/gateway/server-methods/talk.ts
+@@ -277,6 +277,12 @@ function buildTalkCatalog(config: OpenClawConfig) {
+         if (provider.defaultModel) {
+           entry.defaultModel = provider.defaultModel;
+         }
++        if (provider.models) {
++          entry.models = [...provider.models];
++        }
++        if (provider.voices) {
++          entry.voices = [...provider.voices];
++        }
+         if (capabilities?.transports) {
+           entry.transports = [...capabilities.transports];
+         }
+diff --git a/src/plugins/types.ts b/src/plugins/types.ts
+index 675f8021..21c3116c 100644
+--- a/src/plugins/types.ts
++++ b/src/plugins/types.ts
+@@ -1915,6 +1915,7 @@ export type RealtimeVoiceProviderPlugin = {
+   aliases?: string[];
+   defaultModel?: string;
+   models?: readonly string[];
++  voices?: readonly string[];
+   autoSelectOrder?: number;
+   capabilities?: RealtimeVoiceProviderCapabilities;
+   resolveConfig?: (ctx: RealtimeVoiceProviderResolveConfigContext) => RealtimeVoiceProviderConfig;
+diff --git a/ui/src/ui/chat/realtime-talk-catalog.ts b/ui/src/ui/chat/realtime-talk-catalog.ts
+index 1aaebca3..9ca0fe27 100644
+--- a/ui/src/ui/chat/realtime-talk-catalog.ts
++++ b/ui/src/ui/chat/realtime-talk-catalog.ts
+@@ -4,6 +4,9 @@ export type RealtimeTalkCatalogProvider = {
+   id: string;
+   label: string;
+   configured: boolean;
++  defaultModel?: string;
++  models?: string[];
++  voices?: string[];
+   transports?: string[];
+   supportsBrowserSession?: boolean;
+ };
+@@ -18,6 +21,9 @@ export const REALTIME_TALK_FALLBACK_PROVIDERS = [
+   { id: "google", label: "Google" },
+ ] as const;
+ 
++const REALTIME_TALK_FALLBACK_PROVIDER_IDS = new Set(
++  REALTIME_TALK_FALLBACK_PROVIDERS.map((provider) => provider.id),
++);
+ const CONTROL_UI_CLIENT_TRANSPORTS = new Set(["webrtc", "gateway-relay"]);
+ const CONTROL_UI_PROVIDER_WEBSOCKET_IDS = new Set(["google"]);
+ 
+@@ -48,6 +54,10 @@ export function listSelectableRealtimeTalkProviders(
+   );
+ }
+ 
++export function isRealtimeTalkFallbackProviderId(providerId: string): boolean {
++  return REALTIME_TALK_FALLBACK_PROVIDER_IDS.has(providerId);
++}
++
+ export function reconcileRealtimeTalkCatalogSelection(params: {
+   providers: RealtimeTalkCatalogProvider[];
+   selection: RealtimeTalkCatalogSelection;
+@@ -60,6 +70,9 @@ export function reconcileRealtimeTalkCatalogSelection(params: {
+     (entry) => entry.id === providerId,
+   );
+   if (!provider) {
++    if (isRealtimeTalkFallbackProviderId(providerId)) {
++      return null;
++    }
+     return { provider: "", transport: "" };
+   }
+   const transport = params.selection.transport;
+diff --git a/ui/src/ui/views/chat.test.ts b/ui/src/ui/views/chat.test.ts
+index 73c7ca6e..11301e84 100644
+--- a/ui/src/ui/views/chat.test.ts
++++ b/ui/src/ui/views/chat.test.ts
+@@ -15,6 +15,7 @@ import {
+   resetChatAttachmentPayloadStoreForTest,
+ } from "../chat/attachment-payload-store.ts";
+ import { renderChatQueue } from "../chat/chat-queue.ts";
++import { reconcileRealtimeTalkCatalogSelection } from "../chat/realtime-talk-catalog.ts";
+ import { buildRawSidebarContent } from "../chat/chat-sidebar-raw.ts";
+ import { renderWelcomeState } from "../chat/chat-welcome.ts";
+ import {
+@@ -502,6 +503,22 @@ function getTalkSelectOptionValues(container: Element, name: string): string[] {
+   ).map((option) => option.dataset.talkSelectOption ?? "");
+ }
+ 
++function getTalkInput(container: Element, name: string): HTMLInputElement {
++  const input = container.querySelector<HTMLInputElement>(`[data-talk-input="${name}"] input`);
++  if (input === null) {
++    throw new Error(`expected Talk ${name} input`);
++  }
++  return input;
++}
++
++function getTalkSuggestionValues(container: Element, name: string): string[] {
++  return Array.from(
++    container.querySelectorAll<HTMLOptionElement>(
++      `[data-talk-suggestions="${name}"] option`,
++    ),
++  ).map((option) => option.value);
++}
++
+ function clickTalkSelectOption(container: Element, name: string, value: string): void {
+   const option = container.querySelector<HTMLButtonElement>(
+     `[data-talk-select="${name}"] [data-talk-select-option="${value}"]`,
+@@ -1599,9 +1616,8 @@ describe("chat voice controls", () => {
+       onRealtimeTalkOptionsChange,
+     });
+ 
+-    const model = container.querySelector<HTMLInputElement>(
+-      '.agent-chat__talk-options-primary input[placeholder="Auto"]',
+-    );
++    const model = getTalkInput(container, "model");
++    const voice = getTalkInput(container, "voice");
+     const sensitivitySelect = container.querySelector<HTMLSelectElement>(
+       '[data-talk-select="sensitivity"] select',
+     );
+@@ -1609,8 +1625,8 @@ describe("chat voice controls", () => {
+       throw new Error("expected Talk sensitivity select");
+     }
+ 
+-    expect(getTalkSelectOptionValues(container, "voice")).toEqual([
+-      "",
++    expect(voice.value).toBe("marin");
++    expect(getTalkSuggestionValues(container, "voice")).toEqual([
+       "alloy",
+       "ash",
+       "ballad",
+@@ -1643,15 +1659,16 @@ describe("chat voice controls", () => {
+     expect(container.textContent).toContain("Pause before send");
+     expect(container.textContent).not.toContain("Silence ms");
+     expect(container.textContent).not.toContain("Prefix ms");
+-    if (model === null) {
+-      throw new Error("expected Talk model input");
+-    }
++    expect(model.value).toBe("gpt-realtime-2");
+     model.value = "gpt-realtime-mini";
+     model.dispatchEvent(new Event("input", { bubbles: true }));
++    voice.value = "custom-openai-voice";
++    voice.dispatchEvent(new Event("input", { bubbles: true }));
+     clickTalkSelectOption(container, "sensitivity", "0.35");
+     clickTalkSelectOption(container, "sensitivity", "");
+ 
+     expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ model: "gpt-realtime-mini" });
++    expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ voice: "custom-openai-voice" });
+     expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ vadThreshold: "0.35" });
+     expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ vadThreshold: "" });
+ 
+@@ -1745,6 +1762,7 @@ describe("chat voice controls", () => {
+       "openai",
+       "plugin-realtime",
+       "plugin-default-relay",
++      "google",
+     ]);
+     expect(getTalkSelectOptionValues(container, "transport")).toEqual(["", "webrtc"]);
+ 
+@@ -1756,6 +1774,180 @@ describe("chat voice controls", () => {
+     });
+   });
+ 
++  it("keeps built-in realtime providers visible when catalog providers are unconfigured", () => {
++    const container = renderChatView({
++      realtimeTalkOptionsOpen: true,
++      realtimeTalkCatalogProviders: [
++        {
++          id: "doubao-realtime",
++          label: "Doubao Realtime",
++          configured: true,
++          transports: ["gateway-relay"],
++        },
++        {
++          id: "google",
++          label: "Google Live Voice",
++          configured: true,
++          supportsBrowserSession: true,
++        },
++        {
++          id: "openai",
++          label: "OpenAI Realtime Voice",
++          configured: false,
++          transports: ["webrtc", "gateway-relay"],
++          supportsBrowserSession: true,
++        },
++      ],
++      realtimeTalkOptions: {
++        provider: "doubao-realtime",
++        model: "",
++        voice: "",
++        transport: "gateway-relay",
++        vadThreshold: "",
++        silenceDurationMs: "",
++        prefixPaddingMs: "",
++        reasoningEffort: "",
++      },
++      onRealtimeTalkOptionsChange: () => undefined,
++    });
++
++    expect(getTalkSelectOptionValues(container, "provider")).toEqual([
++      "",
++      "doubao-realtime",
++      "google",
++      "openai",
++    ]);
++    expect(
++      reconcileRealtimeTalkCatalogSelection({
++        providers: [
++          {
++            id: "doubao-realtime",
++            label: "Doubao Realtime",
++            configured: true,
++            transports: ["gateway-relay"],
++          },
++          {
++            id: "openai",
++            label: "OpenAI Realtime Voice",
++            configured: false,
++            transports: ["webrtc", "gateway-relay"],
++            supportsBrowserSession: true,
++          },
++        ],
++        selection: { provider: "openai", transport: "webrtc" },
++      }),
++    ).toBeNull();
++    expect(
++      reconcileRealtimeTalkCatalogSelection({
++        providers: [
++          {
++            id: "unconfigured-plugin",
++            label: "Unconfigured plugin",
++            configured: false,
++            transports: ["gateway-relay"],
++          },
++        ],
++        selection: { provider: "unconfigured-plugin", transport: "gateway-relay" },
++      }),
++    ).toEqual({ provider: "", transport: "" });
++  });
++
++  it("renders selected realtime provider model and voice catalog suggestions", () => {
++    const onRealtimeTalkOptionsChange = vi.fn();
++    const container = renderChatView({
++      realtimeTalkOptionsOpen: true,
++      realtimeTalkCatalogProviders: [
++        {
++          id: "doubao-realtime",
++          label: "Doubao Realtime",
++          configured: true,
++          transports: ["gateway-relay"],
++          defaultModel: "1.2.1.1",
++          models: ["1.2.1.1", "2.2.0.0"],
++          voices: ["zh_female_vv_jupiter_bigtts", "zh_male_lanyinmianbao_uranus_bigtts"],
++        },
++      ],
++      realtimeTalkOptions: {
++        provider: "doubao-realtime",
++        model: "2.2.0.0",
++        voice: "zh_female_vv_jupiter_bigtts",
++        transport: "gateway-relay",
++        vadThreshold: "",
++        silenceDurationMs: "",
++        prefixPaddingMs: "",
++        reasoningEffort: "",
++      },
++      onRealtimeTalkOptionsChange,
++    });
++
++    const model = getTalkInput(container, "model");
++    const voice = getTalkInput(container, "voice");
++
++    expect(model.value).toBe("2.2.0.0");
++    expect(voice.value).toBe("zh_female_vv_jupiter_bigtts");
++    expect(getTalkSuggestionValues(container, "model")).toEqual(["1.2.1.1", "2.2.0.0"]);
++    expect(getTalkSuggestionValues(container, "voice")).toEqual([
++      "zh_female_vv_jupiter_bigtts",
++      "zh_male_lanyinmianbao_uranus_bigtts",
++    ]);
++
++    model.value = "1.2.1.1";
++    model.dispatchEvent(new Event("input", { bubbles: true }));
++    voice.value = "zh_male_lanyinmianbao_uranus_bigtts";
++    voice.dispatchEvent(new Event("input", { bubbles: true }));
++
++    expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ model: "1.2.1.1" });
++    expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({
++      voice: "zh_male_lanyinmianbao_uranus_bigtts",
++    });
++  });
++
++  it("accepts custom realtime model and voice values beside provider catalog suggestions", () => {
++    const onRealtimeTalkOptionsChange = vi.fn();
++    const container = renderChatView({
++      realtimeTalkOptionsOpen: true,
++      realtimeTalkCatalogProviders: [
++        {
++          id: "doubao-realtime",
++          label: "Doubao Realtime",
++          configured: true,
++          transports: ["gateway-relay"],
++          models: ["1.2.1.1", "2.2.0.0"],
++          voices: ["zh_female_vv_jupiter_bigtts"],
++        },
++      ],
++      realtimeTalkOptions: {
++        provider: "doubao-realtime",
++        model: "custom-model",
++        voice: "S_custom_clone",
++        transport: "gateway-relay",
++        vadThreshold: "",
++        silenceDurationMs: "",
++        prefixPaddingMs: "",
++        reasoningEffort: "",
++      },
++      onRealtimeTalkOptionsChange,
++    });
++
++    const model = getTalkInput(container, "model");
++    const voice = getTalkInput(container, "voice");
++
++    expect(model.value).toBe("custom-model");
++    expect(voice.value).toBe("S_custom_clone");
++    expect(getTalkSuggestionValues(container, "model")).toEqual(["1.2.1.1", "2.2.0.0"]);
++    expect(getTalkSuggestionValues(container, "voice")).toEqual(["zh_female_vv_jupiter_bigtts"]);
++    expect(container.textContent).not.toContain("Current: custom-model");
++    expect(container.textContent).not.toContain("Current: S_custom_clone");
++
++    model.value = "3.0.0.0";
++    model.dispatchEvent(new Event("input", { bubbles: true }));
++    voice.value = "S_another_clone";
++    voice.dispatchEvent(new Event("input", { bubbles: true }));
++
++    expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ model: "3.0.0.0" });
++    expect(onRealtimeTalkOptionsChange).toHaveBeenCalledWith({ voice: "S_another_clone" });
++  });
++
+   it("keeps the Google provider WebSocket transport available", () => {
+     const container = renderChatView({
+       realtimeTalkOptionsOpen: true,
+diff --git a/ui/src/ui/views/chat.ts b/ui/src/ui/views/chat.ts
+index 579e9d57..a2d27f33 100644
+--- a/ui/src/ui/views/chat.ts
++++ b/ui/src/ui/views/chat.ts
+@@ -274,6 +274,21 @@ const TALK_REASONING_OPTIONS: TalkSelectOption[] = [
+   { label: "Medium", value: "medium" },
+   { label: "High", value: "high" },
+ ];
++
++function uniqueTalkOptionValues(values: Array<string | undefined>): string[] {
++  const seen = new Set<string>();
++  const result: string[] = [];
++  for (const value of values) {
++    const trimmed = value?.trim();
++    if (!trimmed || seen.has(trimmed)) {
++      continue;
++    }
++    seen.add(trimmed);
++    result.push(trimmed);
++  }
++  return result;
++}
++
+ const INITIAL_CHAT_HISTORY_RENDER_WINDOW = 30;
+ const CHAT_HISTORY_RENDER_WINDOW_BATCH = 30;
+ const CHAT_HISTORY_RENDER_EXPAND_SCROLL_TOP_PX = 48;
+@@ -327,6 +342,41 @@ function renderNativeTalkSelect(params: {
+   `;
+ }
+ 
++function renderNativeTalkInput(params: {
++  label: string;
++  value: string;
++  suggestions?: string[];
++  onInput: (value: string) => void;
++}) {
++  const name = params.label.toLowerCase();
++  const suggestions = uniqueTalkOptionValues(params.suggestions ?? []);
++  const listId = `agent-chat-talk-${name}-suggestions`;
++  return html`
++    <label class="agent-chat__talk-field" data-talk-input=${name}>
++      <span>${params.label}</span>
++      <input
++        .value=${params.value}
++        @input=${(event: Event) =>
++          params.onInput((event.currentTarget as HTMLInputElement).value)}
++        placeholder="Auto"
++        spellcheck="false"
++        list=${ifDefined(suggestions.length > 0 ? listId : undefined)}
++      />
++      ${suggestions.length > 0
++        ? html`
++            <datalist id=${listId} data-talk-suggestions=${name}>
++              ${repeat(
++                suggestions,
++                (value) => value,
++                (value) => html`<option value=${value}></option>`,
++              )}
++            </datalist>
++          `
++        : nothing}
++    </label>
++  `;
++}
++
+ function renderRealtimeTalkOptions(props: ChatProps) {
+   const options = props.realtimeTalkOptions;
+   const onChange = props.onRealtimeTalkOptionsChange;
+@@ -335,10 +385,20 @@ function renderRealtimeTalkOptions(props: ChatProps) {
+   }
+   const catalogProviders = props.realtimeTalkCatalogProviders;
+   const selectableProviders = listSelectableRealtimeTalkProviders(catalogProviders ?? []);
++  const selectableProviderIds = new Set(selectableProviders.map((provider) => provider.id));
++  const catalogProviderById = new Map(
++    (catalogProviders ?? []).map((provider) => [provider.id, provider]),
++  );
+   const providerOptions: TalkSelectOption[] = catalogProviders
+     ? [
+         TALK_PROVIDER_AUTO_OPTION,
+         ...selectableProviders.map((provider) => ({ label: provider.label, value: provider.id })),
++        ...REALTIME_TALK_FALLBACK_PROVIDERS.filter(
++          (provider) => !selectableProviderIds.has(provider.id),
++        ).map((provider) => ({
++          label: catalogProviderById.get(provider.id)?.label ?? provider.label,
++          value: provider.id,
++        })),
+       ]
+     : TALK_PROVIDER_FALLBACK_OPTIONS;
+   const selectedCatalogProvider = options.provider
+@@ -347,6 +407,16 @@ function renderRealtimeTalkOptions(props: ChatProps) {
+   const selectedProviderTransports = selectedCatalogProvider
+     ? resolveControlUiRealtimeTalkProviderTransports(selectedCatalogProvider)
+     : undefined;
++  const selectedProviderModelSuggestions = selectedCatalogProvider
++    ? uniqueTalkOptionValues([
++        selectedCatalogProvider.defaultModel,
++        ...(selectedCatalogProvider.models ?? []),
++      ])
++    : [];
++  const selectedProviderVoiceSuggestions =
++    selectedCatalogProvider && selectedCatalogProvider.voices?.length
++      ? uniqueTalkOptionValues(selectedCatalogProvider.voices)
++      : uniqueTalkOptionValues(TALK_VOICE_OPTIONS.map((option) => option.value));
+   const transportOptions: TalkSelectOption[] = selectedProviderTransports
+     ? [
+         { label: "Auto", value: "" },
+@@ -378,21 +448,18 @@ function renderRealtimeTalkOptions(props: ChatProps) {
+   return html`
+     <div class="agent-chat__talk-options" aria-label="Talk options">
+       <div class="agent-chat__talk-options-primary">
+-        ${renderNativeTalkSelect({
++        ${renderNativeTalkInput({
+           label: "Voice",
+           value: options.voice,
+-          options: TALK_VOICE_OPTIONS,
+-          onSelect: (voice) => onChange({ voice }),
++          suggestions: selectedProviderVoiceSuggestions,
++          onInput: (voice) => onChange({ voice }),
++        })}
++        ${renderNativeTalkInput({
++          label: "Model",
++          value: options.model,
++          suggestions: selectedProviderModelSuggestions,
++          onInput: (model) => onChange({ model }),
+         })}
+-        <label class="agent-chat__talk-field">
+-          <span>Model</span>
+-          <input
+-            .value=${options.model}
+-            @input=${update("model")}
+-            placeholder="Auto"
+-            spellcheck="false"
+-          />
+-        </label>
+         ${renderNativeTalkSelect({
+           label: "Sensitivity",
+           value: sensitivityValue,

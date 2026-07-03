@@ -1,0 +1,9 @@
+telegram-call.config.json
+.env
+docs/security/
+docs/superpowers/
+node_modules/
+output/
+reports/
+.playwright-cli/
+.worktrees/

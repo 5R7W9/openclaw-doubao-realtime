@@ -1,0 +1,213 @@
+{
+  "id": "doubao-realtime",
+  "name": "Doubao Realtime",
+  "description": "Doubao/Volcengine Realtime Dialogue voice provider for OpenClaw Talk mode.",
+  "version": "0.1.1",
+  "activation": {
+    "onStartup": true
+  },
+  "enabledByDefault": true,
+  "setup": {
+    "providers": [
+      {
+        "id": "doubao-realtime",
+        "envVars": [
+          "VOLCENGINE_REALTIME_APP_ID",
+          "VOLCENGINE_REALTIME_ACCESS_KEY",
+          "VOLCENGINE_REALTIME_API_KEY",
+          "VOLCENGINE_REALTIME_APP_KEY",
+          "VOLCENGINE_REALTIME_RESOURCE_ID",
+          "VOLCENGINE_REALTIME_MODEL",
+          "VOLCENGINE_REALTIME_SPEAKER",
+          "VOLCENGINE_REALTIME_ASR_END_SMOOTH_WINDOW_MS",
+          "DASHSCOPE_API_KEY",
+          "DASHSCOPE_API_BASE_URL",
+          "DASHSCOPE_EMOTION_TAGGING_ENABLED"
+        ]
+      }
+    ]
+  },
+  "contracts": {
+    "realtimeVoiceProviders": [
+      "doubao-realtime"
+    ]
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "appId": {
+        "type": "string"
+      },
+      "accessKey": {
+        "type": "string"
+      },
+      "appKey": {
+        "type": "string"
+      },
+      "resourceId": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "model": {
+        "type": "string"
+      },
+      "speaker": {
+        "type": "string"
+      },
+      "voice": {
+        "type": "string"
+      },
+      "apiKey": {
+        "type": "string"
+      },
+      "botName": {
+        "type": "string"
+      },
+      "systemRole": {
+        "type": "string"
+      },
+      "speakingStyle": {
+        "type": "string"
+      },
+      "characterManifest": {
+        "type": "string"
+      },
+      "dialogId": {
+        "type": "string"
+      },
+      "inputMode": {
+        "type": "string"
+      },
+      "asrEndSmoothWindowMs": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 50000
+      },
+      "endSmoothWindowMs": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 50000
+      },
+      "end_smooth_window_ms": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 50000
+      },
+      "tts2Model": {
+        "type": "string"
+      },
+      "tts20Model": {
+        "type": "string"
+      },
+      "tts_2_0_model": {
+        "type": "string"
+      },
+      "tts_2.0_model": {
+        "type": "string"
+      },
+      "strictAudit": {
+        "type": "boolean"
+      },
+      "allowProviderDirectResponses": {
+        "type": "boolean"
+      },
+      "speechRate": {
+        "type": "integer",
+        "minimum": -50,
+        "maximum": 100
+      },
+      "loudnessRate": {
+        "type": "integer",
+        "minimum": -50,
+        "maximum": 100
+      },
+      "emotionTagging": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "dashscope-qwen-asr-flash"
+            ]
+          },
+          "apiKey": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 10000
+          },
+          "triggerAudioMs": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 10000
+          },
+          "maxAudioSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          },
+          "omitNeutral": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  },
+  "uiHints": {
+    "appId": {
+      "label": "Volcengine App ID",
+      "help": "X-Api-App-ID for Doubao Realtime Dialogue."
+    },
+    "accessKey": {
+      "label": "Volcengine Access Key",
+      "help": "X-Api-Access-Key for Doubao Realtime Dialogue.",
+      "sensitive": true
+    },
+    "apiKey": {
+      "label": "Volcengine Access Key",
+      "help": "Alias for accessKey / X-Api-Access-Key.",
+      "sensitive": true
+    },
+    "appKey": {
+      "label": "Volcengine App Key",
+      "help": "X-Api-App-Key for Doubao Realtime Dialogue.",
+      "sensitive": true
+    },
+    "emotionTagging.apiKey": {
+      "label": "DashScope API Key",
+      "help": "DashScope key for optional emotion tagging.",
+      "sensitive": true
+    },
+    "speaker": {
+      "label": "Doubao Speaker",
+      "help": "Realtime Dialogue speaker or voice id."
+    },
+    "model": {
+      "label": "Doubao Realtime Model",
+      "help": "Realtime Dialogue model id, for example 1.2.1.1."
+    },
+    "asrEndSmoothWindowMs": {
+      "label": "ASR Endpointing Window",
+      "help": "Doubao end_smooth_window_ms in milliseconds. Default is 500 for aggressive Talk endpointing; valid range is 500-50000."
+    },
+    "emotionTagging": {
+      "label": "Call Emotion Tagging",
+      "help": "Optional DashScope Qwen3-ASR-Flash sidecar. It appends a very short emotion tag only when a background result is already ready."
+    }
+  }
+}
